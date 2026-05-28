@@ -1,0 +1,564 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mini Cute Go (9x9)</title>
+    <style>
+        :root {
+            --board-color: #f0d9b5;
+            --line-color: #b58863;
+            --stone-size: 48px; 
+            --cell-size: 45px;
+        }
+
+        body {
+            font-family: 'Helvetica Neue', Arial, sans-serif;
+            background-color: #f7f9fa;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            margin: 0;
+            overflow-x: hidden;
+        }
+
+        h1 { color: #333; margin-bottom: 5px; z-index: 10; position: relative; font-size: 2rem; }
+        #status { font-size: 1.1rem; margin-bottom: 15px; font-weight: bold; color: #555; z-index: 10; position: relative; }
+
+        .board-container {
+            position: relative;
+            background-color: var(--board-color);
+            padding: 15px;
+            border-radius: 12px;
+            box-shadow: 0 8px 24px rgba(0,0,0,0.15);
+            z-index: 1;
+        }
+
+        .board-lines {
+            display: grid;
+            grid-template-columns: repeat(9, var(--cell-size));
+            grid-template-rows: repeat(9, var(--cell-size));
+            position: absolute;
+            top: 15px; left: 15px;
+            width: calc(9 * var(--cell-size));
+            height: calc(9 * var(--cell-size));
+            z-index: 1;
+        }
+
+        .board-stones {
+            display: grid;
+            grid-template-columns: repeat(9, var(--cell-size));
+            grid-template-rows: repeat(9, var(--cell-size));
+            position: relative;
+            z-index: 2;
+            filter: blur(4px) contrast(20);
+            background: transparent;
+        }
+
+        .intersection-line { position: relative; }
+        .intersection-line::before, .intersection-line::after { content: ""; position: absolute; background-color: var(--line-color); }
+        .intersection-line::before { top: 50%; left: 0; width: 100%; height: 2px; transform: translateY(-50%); }
+        .intersection-line::after { left: 50%; top: 0; width: 2px; height: 100%; transform: translateX(-50%); }
+        .intersection-line.top::after { top: 50%; height: 50%; }
+        .intersection-line.bottom::after { height: 50%; }
+        .intersection-line.left::before { left: 50%; width: 50%; }
+        .intersection-line.right::before { width: 50%; }
+
+        .center-dot {
+            width: 7px; height: 7px; background-color: var(--line-color);
+            border-radius: 50%; position: absolute; z-index: 1;
+            top: calc(50% - 3.5px); left: calc(50% - 3.5px);
+        }
+
+        .stone-container {
+            position: relative;
+            width: var(--cell-size); height: var(--cell-size);
+            display: flex; align-items: center; justify-content: center;
+            cursor: pointer;
+        }
+
+        .stone {
+            width: var(--stone-size); height: var(--stone-size);
+            border-radius: 50%; position: absolute;
+            transition: opacity 0.2s;
+        }
+        .stone.black { background-color: #2c3e50; }
+        .stone.white { background-color: #ffffff; border: 2px solid #ffffff; }
+        .stone.is-dead { opacity: 0.3; }
+
+        .stone-emoji {
+            position: absolute; z-index: 3;
+            font-size: 0.85rem; font-weight: bold;
+            display: flex; align-items: center; justify-content: center;
+            pointer-events: none;
+            white-space: nowrap; 
+        }
+        .stone-emoji.black { color: #ffffff; }
+        .stone-emoji.white { color: #2c3e50; }
+        .stone-emoji.dead-marker { font-size: 1.2rem; color: #e74c3c !important; }
+
+        .btn-group { margin-top: 20px; display: flex; gap: 10px; z-index: 10; position: relative; flex-wrap: wrap; justify-content: center; }
+        button {
+            padding: 10px 18px; font-size: 1rem; border: none; border-radius: 8px;
+            cursor: pointer; box-shadow: 0 4px 6px rgba(0,0,0,0.1); transition: all 0.2s; color: white;
+            font-weight: bold;
+        }
+        
+        #pass-btn { background-color: #34495e; }
+        #pass-btn:hover { background-color: #2c3e50; }
+        #judge { background-color: #2ecc71; display: none; } 
+        #judge:hover { background-color: #27ae60; }
+        #restart { background-color: #e67e22; }
+        #restart:hover { background-color: #d35400; }
+        #show-help { background-color: #3498db; }
+        #show-help:hover { background-color: #2980b9; }
+
+        #alert-banner {
+            background-color: #e74c3c; color: white; padding: 12px 24px; 
+            border-radius: 8px; margin-bottom: 15px; font-weight: bold;
+            display: none; text-align: center; box-shadow: 0 4px 10px rgba(0,0,0,0.1);
+            font-size: 1.05rem; line-height: 1.5; z-index: 10;
+        }
+
+        /* 說明彈窗樣式優化 - 強制最高級 z-index 避免穿透 */
+        .modal-overlay {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background-color: rgba(0, 0, 0, 0.7);
+            display: flex; align-items: center; justify-content: center;
+            z-index: 9999; 
+        }
+
+        .modal-content {
+            background-color: white; padding: 35px; border-radius: 24px;
+            max-width: 700px; width: 90%; 
+            box-shadow: 0 20px 50px rgba(0,0,0,0.4);
+            text-align: center; max-height: 85vh; overflow-y: auto;
+        }
+        .modal-content h2 { color: #2c3e50; margin-top: 0; font-size: 2rem; margin-bottom: 15px; }
+        .modal-content p.intro { color: #555; font-size: 1.1rem; margin-bottom: 25px; line-height: 1.6; text-align: center; }
+        
+        /* 徹底修復排版重疊問題的 Rule Card */
+        .rule-card {
+            background-color: #fcfcfc; border: 1px solid #eee; border-left: 8px solid #3498db;
+            padding: 15px 20px; margin: 12px 0; border-radius: 12px;
+            display: flex; align-items: center; gap: 20px; text-align: left;
+        }
+        .rule-icon { 
+            font-size: 2.2rem; 
+            width: 100px; 
+            flex-shrink: 0; 
+            text-align: center; 
+            font-weight: bold;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .rule-text { 
+            flex-grow: 1;
+            font-size: 1rem; 
+            color: #444; 
+            line-height: 1.5; 
+        }
+        .rule-text strong { color: #2c3e50; font-size: 1.15rem; display: block; margin-bottom: 4px; }
+
+        .close-btn {
+            margin-top: 20px; background-color: #2c3e50; width: 100%;
+            padding: 14px; font-size: 1.2rem; font-weight: bold; border-radius: 12px;
+        }
+        .close-btn:hover { background-color: #1a252f; }
+    </style>
+</head>
+<body>
+
+    <h1>Mini Cute Go</h1>
+    <div id="alert-banner">📢 雙方已同意終局！系統已幫您預判死活（標記 💀 ）。<br>請點擊棋子進行<b>人工校正</b>，確認無誤後按下綠色按鈕結算分數！</div>
+    <div id="status">輪到：黑子 ♟️</div>
+
+    <div class="board-container">
+        <div class="board-lines" id="board-lines"></div>
+        <div class="board-stones" id="board-stones"></div>
+        <div id="emoji-layer"></div>
+    </div>
+
+    <div class="btn-group">
+        <button id="pass-btn" onclick="handlePass()">虛手 (Pass)</button>
+        <button id="judge" onclick="finalScoreCalculation()">確認最終計分 ➔</button>
+        <button id="show-help" onclick="toggleModal(true)">遊戲說明</button>
+        <button id="restart" onclick="initGame()">重新開局</button>
+    </div>
+
+    <div class="modal-overlay" id="help-modal" style="display: flex;">
+        <div class="modal-content">
+            <h2>⚖️ Q版可愛圍棋 ⚫⚪️</h2>
+            <p class="intro">這是一個專門為圍棋零基礎設計的對弈遊戲。透過棋子的動態表情，你可以在 5 秒內搞懂圍棋規則！</p>
+            
+            <div class="rule-card">
+                <div class="rule-icon" style="font-size: 1.8rem;">🏳️ Pass</div>
+                <div class="rule-text">
+                    <strong>如何結束對局？</strong>
+                    當局勢大定，雙方都無處可下時，可輪流按下<b>「虛手 (Pass)」</b>。當雙方<b>連續按下 Pass</b>，遊戲即自動進入終局結算。
+                </div>
+            </div>
+
+            <div class="rule-card" style="border-left-color: #e74c3c;">
+                <div class="rule-icon">💀➔😊</div>
+                <div class="rule-text">
+                    <strong>終局：人工校正死活棋</strong>
+                    終局時，系統會先自動標記死棋（顯示 💀 且變透明）。玩家可以<b>直接點擊棋盤上的棋子</b>進行手動切換（復活或變死棋），完美解決雙活或系統誤判！
+                </div>
+            </div>
+
+            <div class="rule-card" style="border-left-color: #2ecc71;">
+                <div class="rule-icon">📊</div>
+                <div class="rule-text">
+                    <strong>計分規則（子空皆地）</strong>
+                    雙方確認死活無誤後，按下「確認最終計分」。分數計算法為：<br>
+                    <b>【 留在棋盤上的活子數 + 自己完全包圍的空地（目數）】</b>。總分高者獲勝！
+                </div>
+            </div>
+
+            <button class="close-btn" onclick="toggleModal(false)">我明白了，開始對弈！</button>
+        </div>
+    </div>
+
+    <script>
+        const BOARD_SIZE = 9; 
+        let boardState = [];     
+        let deadState = [];      
+        let currentPlayer = 'B'; 
+        let gameState = 'PLAYING'; 
+        let passCount = 0;       
+
+        const boardStonesElement = document.getElementById('board-stones');
+        const boardLinesElement = document.getElementById('board-lines');
+        const emojiLayerElement = document.getElementById('emoji-layer');
+        const statusElement = document.getElementById('status');
+        const passBtn = document.getElementById('pass-btn');
+        const judgeBtn = document.getElementById('judge');
+        const alertBanner = document.getElementById('alert-banner');
+        const helpModal = document.getElementById('help-modal');
+
+        const starPoints = ['2,2', '2,6', '4,4', '6,2', '6,6'];
+
+        // 使用最直接的 style.display 控制顯示，100% 解決按鈕失效與干擾問題
+        function toggleModal(show) {
+            if (show) {
+                helpModal.style.display = 'flex';
+            } else {
+                helpModal.style.display = 'none';
+            }
+        }
+
+        function initGame() {
+            boardStonesElement.innerHTML = '';
+            boardLinesElement.innerHTML = '';
+            emojiLayerElement.innerHTML = '';
+            boardState = Array(BOARD_SIZE).fill(null).map(() => Array(BOARD_SIZE).fill(null));
+            deadState = Array(BOARD_SIZE).fill(null).map(() => Array(BOARD_SIZE).fill(false));
+            currentPlayer = 'B';
+            gameState = 'PLAYING';
+            passCount = 0;
+            
+            passBtn.style.display = 'inline-block';
+            judgeBtn.style.display = 'none';
+            alertBanner.style.display = 'none';
+            updateStatus();
+
+            for (let r = 0; r < BOARD_SIZE; r++) {
+                for (let c = 0; c < BOARD_SIZE; c++) {
+                    const lineCell = document.createElement('div');
+                    lineCell.classList.add('intersection-line');
+                    if (r === 0) lineCell.classList.add('top');
+                    if (r === BOARD_SIZE - 1) lineCell.classList.add('bottom');
+                    if (c === 0) lineCell.classList.add('left');
+                    if (c === BOARD_SIZE - 1) lineCell.classList.add('right');
+                    
+                    if (starPoints.includes(`${r},${c}`)) {
+                        const dot = document.createElement('div');
+                        dot.classList.add('center-dot');
+                        lineCell.appendChild(dot);
+                    }
+                    boardLinesElement.appendChild(lineCell);
+
+                    const stoneContainer = document.createElement('div');
+                    stoneContainer.classList.add('stone-container');
+                    stoneContainer.addEventListener('click', () => handleGridClick(r, c));
+                    boardStonesElement.appendChild(stoneContainer);
+                }
+            }
+        }
+
+        function updateStatus() {
+            if (gameState === 'PLAYING') {
+                statusElement.style.color = '#555';
+                statusElement.innerText = currentPlayer === 'B' ? "輪到：黑子 ♟️" : "輪到：白子 ☖";
+            } else if (gameState === 'JUDGING') {
+                statusElement.style.color = '#e74c3c';
+                statusElement.innerText = "⚖️ 終局死活審判中（請點擊棋子校正）";
+            }
+        }
+
+        function handlePass() {
+            if (gameState !== 'PLAYING') return;
+            passCount++;
+            alert(`【${currentPlayer === 'B' ? '黑方' : '白方'}']選擇了 Pass (停手)`);
+            
+            if (passCount >= 2) {
+                startScoringPhase();
+            } else {
+                currentPlayer = currentPlayer === 'B' ? 'W' : 'B';
+                updateStatus();
+            }
+        }
+
+        function handleGridClick(r, c) {
+            if (gameState === 'PLAYING') {
+                if (boardState[r][c] !== null) return;
+                passCount = 0; 
+                
+                boardState[r][c] = currentPlayer;
+                const opponent = currentPlayer === 'B' ? 'W' : 'B';
+                let killedAny = false;
+
+                for (let i = 0; i < BOARD_SIZE; i++) {
+                    for (let j = 0; j < BOARD_SIZE; j++) {
+                        if (boardState[i][j] === opponent) {
+                            const block = getBlock(boardState, i, j, opponent);
+                            if (block.liberties === 0) {
+                                block.stones.forEach(s => boardState[s.r][s.c] = null);
+                                killedAny = true;
+                            }
+                        }
+                    }
+                }
+
+                const myBlock = getBlock(boardState, r, c, currentPlayer);
+                if (myBlock.liberties === 0 && !killedAny) {
+                    boardState[r][c] = null; 
+                    alert("這裡沒有呼吸的空間（氣），不能下在這裡喔！");
+                    return;
+                }
+
+                currentPlayer = opponent;
+                renderBoard();
+                updateStatus();
+            } else if (gameState === 'JUDGING') {
+                if (boardState[r][c] === null) return; 
+                
+                const color = boardState[r][c];
+                const block = getBlock(boardState, r, c, color);
+                const targetState = !deadState[r][c]; 
+                
+                block.stones.forEach(s => {
+                    deadState[s.r][s.c] = targetState;
+                });
+                
+                renderBoard();
+            }
+        }
+
+        function startScoringPhase() {
+            gameState = 'JUDGING';
+            passBtn.style.display = 'none';
+            judgeBtn.style.display = 'inline-block';
+            alertBanner.style.display = 'block';
+            updateStatus();
+
+            const emptyAreas = [];
+            const globalEmptyVisited = Array(BOARD_SIZE).fill(null).map(() => Array(BOARD_SIZE).fill(false));
+            for (let r = 0; r < BOARD_SIZE; r++) {
+                for (let c = 0; c < BOARD_SIZE; c++) {
+                    if (boardState[r][c] === null && !globalEmptyVisited[r][c]) {
+                        emptyAreas.push(getEmptyArea(boardState, r, c, globalEmptyVisited));
+                    }
+                }
+            }
+
+            const visitedStones = Array(BOARD_SIZE).fill(null).map(() => Array(BOARD_SIZE).fill(false));
+            for (let r = 0; r < BOARD_SIZE; r++) {
+                for (let c = 0; c < BOARD_SIZE; c++) {
+                    const color = boardState[r][c];
+                    if (color && !visitedStones[r][c]) {
+                        const block = getBlock(boardState, r, c, color);
+                        block.stones.forEach(s => visitedStones[s.r][s.c] = true);
+
+                        let myTerritorySize = 0;
+                        let touchesNeutral = false;
+
+                        for (const area of emptyAreas) {
+                            let isTouching = false;
+                            for (const s of block.stones) {
+                                for (const cell of area.cells) {
+                                    if (Math.abs(s.r - cell.r) + Math.abs(s.c - cell.c) === 1) {
+                                        isTouching = true; break;
+                                    }
+                                }
+                                if (isTouching) break;
+                            }
+
+                            if (isTouching) {
+                                if (color === 'B' && area.touchesBlack && !area.touchesWhite) myTerritorySize += area.size;
+                                else if (color === 'W' && area.touchesWhite && !area.touchesBlack) myTerritorySize += area.size;
+                                else touchesNeutral = true;
+                            }
+                        }
+
+                        if (!touchesNeutral && myTerritorySize < 2) {
+                            block.stones.forEach(s => {
+                                deadState[s.r][s.c] = true;
+                            });
+                        }
+                    }
+                }
+            }
+            renderBoard();
+        }
+
+        function finalScoreCalculation() {
+            const finalBoard = Array(BOARD_SIZE).fill(null).map(() => Array(BOARD_SIZE).fill(null));
+            let blackStones = 0;
+            let whiteStones = 0;
+
+            for (let r = 0; r < BOARD_SIZE; r++) {
+                for (let c = 0; c < BOARD_SIZE; c++) {
+                    if (boardState[r][c] !== null && !deadState[r][c]) {
+                        finalBoard[r][c] = boardState[r][c];
+                        if (boardState[r][c] === 'B') blackStones++;
+                        if (boardState[r][c] === 'W') whiteStones++;
+                    }
+                }
+            }
+
+            let blackTerritory = 0;
+            let whiteTerritory = 0;
+            const finalEmptyVisited = Array(BOARD_SIZE).fill(null).map(() => Array(BOARD_SIZE).fill(false));
+
+            for (let r = 0; r < BOARD_SIZE; r++) {
+                for (let c = 0; c < BOARD_SIZE; c++) {
+                    if (finalBoard[r][c] === null && !finalEmptyVisited[r][c]) {
+                        const area = getEmptyArea(finalBoard, r, c, finalEmptyVisited);
+                        if (area.touchesBlack && !area.touchesWhite) blackTerritory += area.size;
+                        else if (area.touchesWhite && !area.touchesBlack) whiteTerritory += area.size;
+                    }
+                }
+            }
+
+            const totalBlack = blackStones + blackTerritory;
+            const totalWhite = whiteStones + whiteTerritory;
+            gameState = 'ENDED';
+            judgeBtn.style.display = 'none';
+            alertBanner.style.display = 'none';
+
+            let resultMessage = `🏆【對局最終計分報告】🏆\n\n`;
+            resultMessage += `⚫ 黑方：活子 ${blackStones} + 領地 ${blackTerritory} = ${totalBlack} 分\n`;
+            resultMessage += `⚪ 白方：活子 ${whiteStones} + 領地 ${whiteTerritory} = ${totalWhite} 分\n\n`;
+
+            if (totalBlack > totalWhite) { 
+                resultMessage += "🎉 恭喜黑方獲勝！"; statusElement.innerText = "🏆 黑方獲勝！";
+            } else if (totalWhite > totalBlack) { 
+                resultMessage += "🎉 恭喜白方獲勝！"; statusElement.innerText = "🏆 白方獲勝！";
+            } else { 
+                resultMessage += "🤝 雙方平手！"; statusElement.innerText = "🤝 平手！"; 
+            }
+            alert(resultMessage);
+        }
+
+        function getBlock(targetBoard, r, c, color) {
+            const stones = [];
+            const queue = [[r, c]];
+            const visited = Array(BOARD_SIZE).fill(null).map(() => Array(BOARD_SIZE).fill(false));
+            const libertiesSet = new Set();
+            visited[r][c] = true;
+            while (queue.length > 0) {
+                const [currR, currC] = queue.shift();
+                stones.push({ r: currR, c: currC });
+                const neighbors = [[currR-1, currC], [currR+1, currC], [currR, currC-1], [currR, currC+1]];
+                for (const [nr, nc] of neighbors) {
+                    if (nr >= 0 && nr < BOARD_SIZE && nc >= 0 && nc < BOARD_SIZE) {
+                        if (targetBoard[nr][nc] === null) libertiesSet.add(`${nr},${nc}`);
+                        else if (targetBoard[nr][nc] === color && !visited[nr][nc]) {
+                            visited[nr][nc] = true; queue.push([nr, nc]);
+                        }
+                    }
+                }
+            }
+            return { stones, liberties: libertiesSet.size };
+        }
+
+        function getEmptyArea(targetBoard, startR, startC, globalVisited) {
+            const queue = [[startR, startC]];
+            let size = 0; let touchesBlack = false; let touchesWhite = false;
+            const localVisited = Array(BOARD_SIZE).fill(null).map(() => Array(BOARD_SIZE).fill(false));
+            localVisited[startR][startC] = true; 
+            globalVisited[startR][startC] = true;
+            const cells = [];
+
+            while (queue.length > 0) {
+                const [r, c] = queue.shift(); size++;
+                cells.push({r, c});
+                const neighbors = [[r-1, c], [r+1, c], [r, c-1], [r, c+1]];
+                for (const [nr, nc] of neighbors) {
+                    if (nr >= 0 && nr < BOARD_SIZE && nc >= 0 && nc < BOARD_SIZE) {
+                        if (targetBoard[nr][nc] === 'B') touchesBlack = true;
+                        else if (targetBoard[nr][nc] === 'W') touchesWhite = true;
+                        else if (targetBoard[nr][nc] === null && !localVisited[nr][nc]) {
+                            localVisited[nr][nc] = true; 
+                            globalVisited[nr][nc] = true; 
+                            queue.push([nr, nc]);
+                        }
+                    }
+                }
+            }
+            return { size, touchesBlack, touchesWhite, cells };
+        }
+
+        function renderBoard() {
+            const stoneContainers = boardStonesElement.children;
+            emojiLayerElement.innerHTML = '';
+            
+            for (let i = 0; i < stoneContainers.length; i++) {
+                const clickArea = stoneContainers[i];
+                const r = Math.floor(i / BOARD_SIZE);
+                const c = i % BOARD_SIZE;
+                const oldStone = clickArea.querySelector('.stone');
+                if (oldStone) clickArea.removeChild(oldStone);
+
+                const color = boardState[r][c];
+                if (color) {
+                    const stone = document.createElement('div');
+                    stone.classList.add('stone', color === 'B' ? 'black' : 'white');
+                    
+                    if (deadState[r][c]) {
+                        stone.classList.add('is-dead');
+                    }
+                    clickArea.appendChild(stone);
+
+                    const emoji = document.createElement('div');
+                    emoji.classList.add('stone-emoji', color === 'B' ? 'black' : 'white');
+                    
+                    if (gameState === 'JUDGING' && deadState[r][c]) {
+                        emoji.innerText = "💀"; 
+                        emoji.classList.add('dead-marker');
+                    } else {
+                        const block = getBlock(boardState, r, c, color);
+                        emoji.innerText = block.liberties <= 1 ? "(>_<)" : "( •_•)";
+                    }
+                    
+                    const left = 15 + c * 45;
+                    const top = 15 + r * 45;
+                    emoji.style.left = `${left}px`;
+                    emoji.style.top = `${top}px`;
+                    emoji.style.width = '45px';
+                    emoji.style.height = '45px';
+
+                    emojiLayerElement.appendChild(emoji);
+                }
+            }
+        }
+
+        initGame();
+    </script>
+</body>
+</html>
